@@ -1,9 +1,10 @@
 import cv2
 import time
 import threading
+from config import CAMERA_SOURCE, RECONNECT_DELAY_SEC, FRAME_READ_SLEEP_SEC, QUIT_KEY
 
 class RobustCameraStream:
-    def __init__(self, stream_url, reconnect_delay=3):
+    def __init__(self, stream_url, reconnect_delay=RECONNECT_DELAY_SEC):
         self.stream_url = stream_url
         self.reconnect_delay = reconnect_delay
         self.cap = cv2.VideoCapture(self.stream_url)
@@ -51,15 +52,15 @@ class RobustCameraStream:
         self.read_thread.join()
         self.cap.release()
 
-cam = RobustCameraStream(0)
+cam = RobustCameraStream(CAMERA_SOURCE)
 
 while True:
     isConnected , curr_frame = cam.read()
     if not isConnected or curr_frame is None:
-        time.sleep(0.1)
+        time.sleep(FRAME_READ_SLEEP_SEC)
         continue
     cv2.imshow("Camera",curr_frame)
-    if cv2.waitKey(1) == ord("q"):
+    if cv2.waitKey(1) == ord(QUIT_KEY):
         break
 cam.stop()
 cv2.destroyAllWindows()

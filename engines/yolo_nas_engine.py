@@ -8,6 +8,7 @@ NOTE: YOLO-NAS has some limitations in ultralytics:
   - Requires `super-gradients` package: pip install super-gradients
 """
 
+import importlib.util
 from pathlib import Path
 from ultralytics import NAS
 from engines.base_engine import BaseYOLOEngine
@@ -62,12 +63,18 @@ class YOLONASEngine(BaseYOLOEngine):
                 "device": device,
             })
 
-            model = NAS(nas_variant)
+            # NAS weights are pickled super-gradients models, so loading them
+            # fails before training starts when the package is absent.
+            if importlib.util.find_spec("super_gradients") is None:
+                message = (
+                    "YOLO-NAS requires the 'super-gradients' package, which is not installed. "
+                    "Run `pip install super-gradients`, or use YOLOv8/YOLO11 for training."
+                )
+                self._update_status(exp_name, {"state": "unsupported", "error": message})
+                return {"status": "unsupported", "error": message}
 
-            # YOLO-NAS in ultralytics is primarily for inference/export
-            # For training, we use the predict/val API or the super-gradients backend.
-            # If training is supported:
             try:
+                model = NAS(nas_variant)
                 model.add_callback("on_fit_epoch_end", self._create_epoch_callback(exp_name))
                 model.train(
                     data=config["data_yaml"],
@@ -79,20 +86,16 @@ class YOLONASEngine(BaseYOLOEngine):
                     batch=config.get("batch_size", 16),
                     device=device,
                 )
-            except AttributeError:
-                # YOLO-NAS may not support .train() in all ultralytics versions
-                self._update_status(exp_name, {
-                    "state": "failed",
-                    "error": (
-                        "YOLO-NAS training is not directly supported in this version "
-                        "of ultralytics. Use super-gradients library for YOLO-NAS "
-                        "training, or use YOLOv8/v11 for training with this API."
-                    ),
-                })
-                return {
-                    "status": "unsupported",
-                    "error": "YOLO-NAS training requires super-gradients library",
-                }
+            except (AttributeError, ImportError, NotImplementedError) as e:
+                # ultralytics has no trainer for NAS: Model._smart_load raises
+                # NotImplementedError, older versions raise AttributeError.
+                message = (
+                    "YOLO-NAS training is not supported by this ultralytics backend "
+                    f"({type(e).__name__}: {e}). Use the super-gradients library for "
+                    "YOLO-NAS training, or use YOLOv8/YOLO11 for training with this API."
+                )
+                self._update_status(exp_name, {"state": "unsupported", "error": message})
+                return {"status": "unsupported", "error": message}
 
             self._update_status(exp_name, {"state": "completed"})
 
@@ -119,7 +122,7 @@ class YOLONASEngine(BaseYOLOEngine):
             )
 
         self._update_status(experiment_name, {
-            "state": "failed",
+            "state": "unsupported",
             "mode": "resume",
             "error": (
                 "YOLO-NAS does not support native resume in ultralytics. "
@@ -141,7 +144,7 @@ class YOLONASEngine(BaseYOLOEngine):
             raise FileNotFoundError(f"Previous weights not found at: {previous_weights}")
 
         self._update_status(exp_name, {
-            "state": "failed",
+            "state": "unsupported",
             "mode": "incremental_learning",
             "error": (
                 "YOLO-NAS incremental training is not supported via ultralytics. "
